@@ -1,0 +1,399 @@
+{
+  "name": "java-boot-task-runner",
+  "displayName": "Java Boot & Task Runner",
+  "description": "Docked Boot Dashboard, Run/Debug Configurations, one-tap Spring Boot runner, and custom task runner inside the Explorer, status bar, and editor file bar.",
+  "version": "0.1.0",
+  "publisher": "avinash-karmjit",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/avi465/java-boot-task-runner.git"
+  },
+  "homepage": "https://github.com/avi465/java-boot-task-runner#readme",
+  "bugs": {
+    "url": "https://github.com/avi465/java-boot-task-runner/issues"
+  },
+  "keywords": [
+    "spring-boot",
+    "java",
+    "task-runner",
+    "eclipse",
+    "runner",
+    "debug",
+    "launch",
+    "maven",
+    "gradle",
+    "commands",
+    "toolbar"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "eclipseBootRunner.runActive",
+        "title": "Boot Runner: Run Active Configuration",
+        "icon": "$(play)"
+      },
+      {
+        "command": "eclipseBootRunner.debugActive",
+        "title": "Boot Runner: Debug Active Configuration",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "eclipseBootRunner.restartActive",
+        "title": "Boot Runner: Restart Active / Running",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "eclipseBootRunner.stopActive",
+        "title": "Boot Runner: Stop Active / Running",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "eclipseBootRunner.stopAll",
+        "title": "Boot Runner: Stop All Running Processes",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "eclipseBootRunner.selectActive",
+        "title": "Boot Runner: Switch Active Configuration",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "eclipseBootRunner.switchProfile",
+        "title": "Boot Runner: Switch Spring Profile",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "eclipseBootRunner.runItem",
+        "title": "Run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "eclipseBootRunner.debugItem",
+        "title": "Debug",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "eclipseBootRunner.restartItem",
+        "title": "Restart",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "eclipseBootRunner.stopItem",
+        "title": "Stop",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "eclipseBootRunner.openBrowser",
+        "title": "Open in Browser",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "eclipseBootRunner.showTerminal",
+        "title": "Show Console / Terminal",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "eclipseBootRunner.addSpringConfig",
+        "title": "New Spring Boot Configuration",
+        "icon": "$(add)"
+      },
+      {
+        "command": "eclipseBootRunner.addCommand",
+        "title": "New Custom Command",
+        "icon": "$(terminal-bash)"
+      },
+      {
+        "command": "eclipseBootRunner.editItem",
+        "title": "Edit Configuration",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "eclipseBootRunner.duplicateItem",
+        "title": "Duplicate Configuration",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "eclipseBootRunner.deleteItem",
+        "title": "Delete Configuration",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "eclipseBootRunner.syncToLaunchJson",
+        "title": "Sync to .vscode/launch.json",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "eclipseBootRunner.setActiveItem",
+        "title": "Set as Active Configuration",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "eclipseBootRunner.refresh",
+        "title": "Refresh Java Boot & Task Runner",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "eclipseBootRunner.dockDebugToolbar",
+        "title": "Boot Runner: Dock Debug Controls (Top Title Bar / Sidebar)",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "eclipseBootRunner.editActive",
+        "title": "Boot Runner: Configure Active Runner",
+        "icon": "$(gear)"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "eclipseBootRunner.explorer",
+          "name": "Java Boot & Task Runner",
+          "contextualTitle": "Java Boot & Task Runner"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "eclipseBootRunner.runActive",
+          "when": "view == eclipseBootRunner.explorer && eclipseBootRunner.hasRunnable && !eclipseBootRunner.activeIsRunning",
+          "group": "navigation@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugActive",
+          "when": "view == eclipseBootRunner.explorer && eclipseBootRunner.activeSupportsDebug && !eclipseBootRunner.activeIsRunning",
+          "group": "navigation@2"
+        },
+        {
+          "command": "eclipseBootRunner.restartActive",
+          "when": "view == eclipseBootRunner.explorer && eclipseBootRunner.anyRunning",
+          "group": "navigation@3"
+        },
+        {
+          "command": "eclipseBootRunner.stopActive",
+          "when": "view == eclipseBootRunner.explorer && eclipseBootRunner.anyRunning",
+          "group": "navigation@4"
+        },
+        {
+          "command": "eclipseBootRunner.addSpringConfig",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "navigation@5"
+        },
+        {
+          "command": "eclipseBootRunner.addCommand",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "navigation@6"
+        },
+        {
+          "command": "eclipseBootRunner.refresh",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "navigation@7"
+        },
+        {
+          "command": "eclipseBootRunner.selectActive",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "1_config@1"
+        },
+        {
+          "command": "eclipseBootRunner.switchProfile",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "1_config@2"
+        },
+        {
+          "command": "eclipseBootRunner.stopAll",
+          "when": "view == eclipseBootRunner.explorer && eclipseBootRunner.anyRunning",
+          "group": "2_process@1"
+        },
+        {
+          "command": "eclipseBootRunner.dockDebugToolbar",
+          "when": "view == eclipseBootRunner.explorer",
+          "group": "3_layout@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "eclipseBootRunner.runItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|launch|command|task)\\.stopped$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|launch)\\.stopped$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "eclipseBootRunner.openBrowser",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^spring\\.(running|debugging)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "eclipseBootRunner.restartItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|launch|command|task)\\.(running|debugging)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "eclipseBootRunner.stopItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|launch|command|task)\\.(running|debugging)$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "eclipseBootRunner.editItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|command)\\./",
+          "group": "inline@4"
+        },
+        {
+          "command": "eclipseBootRunner.setActiveItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|launch|command|task)\\./",
+          "group": "1_primary@1"
+        },
+        {
+          "command": "eclipseBootRunner.showTerminal",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|command|task)\\./",
+          "group": "1_primary@2"
+        },
+        {
+          "command": "eclipseBootRunner.switchProfile",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^spring\\./",
+          "group": "2_config@1"
+        },
+        {
+          "command": "eclipseBootRunner.editItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|command)\\./",
+          "group": "2_config@2"
+        },
+        {
+          "command": "eclipseBootRunner.duplicateItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|command)\\./",
+          "group": "2_config@3"
+        },
+        {
+          "command": "eclipseBootRunner.syncToLaunchJson",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^spring\\./",
+          "group": "2_config@4"
+        },
+        {
+          "command": "eclipseBootRunner.deleteItem",
+          "when": "view == eclipseBootRunner.explorer && viewItem =~ /^(spring|command)\\./",
+          "group": "3_danger@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "eclipseBootRunner.runActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.hasRunnable && !eclipseBootRunner.activeIsRunning",
+          "group": "navigation@101"
+        },
+        {
+          "command": "eclipseBootRunner.debugActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.activeSupportsDebug && !eclipseBootRunner.activeIsRunning",
+          "group": "navigation@102"
+        },
+        {
+          "command": "eclipseBootRunner.restartActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.anyRunning",
+          "group": "navigation@103"
+        },
+        {
+          "command": "eclipseBootRunner.stopActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.anyRunning",
+          "group": "navigation@104"
+        },
+        {
+          "command": "eclipseBootRunner.selectActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.hasRunnable",
+          "group": "navigation@105"
+        },
+        {
+          "command": "eclipseBootRunner.editActive",
+          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.activeIsEditable",
+          "group": "navigation@106"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "eclipseBootRunner.runActive",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "eclipseBootRunner.hasRunnable"
+      },
+      {
+        "command": "eclipseBootRunner.debugActive",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "eclipseBootRunner.activeSupportsDebug"
+      },
+      {
+        "command": "eclipseBootRunner.stopActive",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "eclipseBootRunner.anyRunning"
+      }
+    ],
+    "configuration": {
+      "title": "Java Boot & Task Runner",
+      "properties": {
+        "eclipseBootRunner.showEditorTitleActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show docked Run / Debug / Stop / Restart buttons in the editor file tab bar."
+        },
+        "eclipseBootRunner.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the IntelliJ-style Run/Debug/Profile toolbar in the bottom status bar."
+        },
+        "eclipseBootRunner.showCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inline Run / Debug / Profile / Configure CodeLens above @SpringBootApplication classes."
+        },
+        "eclipseBootRunner.autoDiscoverTasks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto-discover common Maven, Gradle, and package.json commands in the Command Runner group."
+        },
+        "eclipseBootRunner.defaultDebugMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "java-debugger",
+            "jdwp-attach"
+          ],
+          "default": "auto",
+          "description": "How Spring Boot apps are debugged: 'auto' uses VS Code Java Debugger if installed or falls back to JDWP attach via Maven/Gradle."
+        },
+        "eclipseBootRunner.defaultJdwpPort": {
+          "type": "number",
+          "default": 5005,
+          "description": "Default JDWP port used when debugging Spring Boot apps via Maven/Gradle wrapper."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test out/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.0"
+  }
+}
