@@ -2,7 +2,7 @@
   "name": "java-boot-task-runner",
   "displayName": "Java Boot & Task Runner",
   "description": "Docked Boot Dashboard, Run/Debug Configurations, one-tap Spring Boot runner, and custom task runner inside the Explorer, status bar, and editor file bar.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "avinash-karmjit",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -155,6 +155,28 @@
         "command": "eclipseBootRunner.editActive",
         "title": "Boot Runner: Configure Active Runner",
         "icon": "$(gear)"
+      },
+      {
+        "command": "eclipseBootRunner.runTaskPicker",
+        "title": "Run Different Task / Configuration...",
+        "icon": "$(play)"
+      },
+      {
+        "command": "eclipseBootRunner.debugTaskPicker",
+        "title": "Debug Different Task / Configuration...",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "eclipseBootRunner.openActionsMenu",
+        "title": "Boot Runner: Actions Menu...",
+        "icon": "$(chevron-down)"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "eclipseBootRunner.moreActions",
+        "label": "Boot Runner Menu",
+        "icon": "$(chevron-down)"
       }
     ],
     "views": {
@@ -189,19 +211,14 @@
           "group": "navigation@4"
         },
         {
-          "command": "eclipseBootRunner.addSpringConfig",
+          "submenu": "eclipseBootRunner.moreActions",
           "when": "view == eclipseBootRunner.explorer",
           "group": "navigation@5"
         },
         {
-          "command": "eclipseBootRunner.addCommand",
-          "when": "view == eclipseBootRunner.explorer",
-          "group": "navigation@6"
-        },
-        {
           "command": "eclipseBootRunner.refresh",
           "when": "view == eclipseBootRunner.explorer",
-          "group": "navigation@7"
+          "group": "navigation@6"
         },
         {
           "command": "eclipseBootRunner.selectActive",
@@ -291,6 +308,125 @@
           "group": "3_danger@1"
         }
       ],
+      "eclipseBootRunner.moreActions": [
+        {
+          "command": "eclipseBootRunner.runActive",
+          "when": "eclipseBootRunner.hasRunnable && !eclipseBootRunner.activeIsRunning",
+          "group": "1_active@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugActive",
+          "when": "eclipseBootRunner.activeSupportsDebug && !eclipseBootRunner.activeIsRunning",
+          "group": "1_active@2"
+        },
+        {
+          "command": "eclipseBootRunner.restartActive",
+          "when": "eclipseBootRunner.anyRunning",
+          "group": "1_active@3"
+        },
+        {
+          "command": "eclipseBootRunner.stopActive",
+          "when": "eclipseBootRunner.anyRunning",
+          "group": "1_active@4"
+        },
+        {
+          "command": "eclipseBootRunner.editActive",
+          "when": "eclipseBootRunner.activeIsEditable",
+          "group": "1_active@5"
+        },
+        {
+          "command": "eclipseBootRunner.switchProfile",
+          "when": "eclipseBootRunner.activeIsSpring",
+          "group": "1_active@6"
+        },
+        {
+          "command": "eclipseBootRunner.runTaskPicker",
+          "group": "2_tasks@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugTaskPicker",
+          "group": "2_tasks@2"
+        },
+        {
+          "command": "eclipseBootRunner.selectActive",
+          "group": "2_tasks@3"
+        },
+        {
+          "command": "eclipseBootRunner.addSpringConfig",
+          "group": "3_create@1"
+        },
+        {
+          "command": "eclipseBootRunner.addCommand",
+          "group": "3_create@2"
+        },
+        {
+          "command": "eclipseBootRunner.stopAll",
+          "when": "eclipseBootRunner.anyRunning",
+          "group": "4_process@1"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "eclipseBootRunner.runActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.hasRunnable && !eclipseBootRunner.activeIsRunning",
+          "group": "1_active@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.activeSupportsDebug && !eclipseBootRunner.activeIsRunning",
+          "group": "1_active@2"
+        },
+        {
+          "command": "eclipseBootRunner.restartActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.anyRunning",
+          "group": "1_active@3"
+        },
+        {
+          "command": "eclipseBootRunner.stopActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.anyRunning",
+          "group": "1_active@4"
+        },
+        {
+          "command": "eclipseBootRunner.runTaskPicker",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu",
+          "group": "2_tasks@1"
+        },
+        {
+          "command": "eclipseBootRunner.debugTaskPicker",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu",
+          "group": "2_tasks@2"
+        },
+        {
+          "command": "eclipseBootRunner.selectActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.hasRunnable",
+          "group": "2_tasks@3"
+        },
+        {
+          "command": "eclipseBootRunner.editActive",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.activeIsEditable",
+          "group": "3_config@1"
+        },
+        {
+          "command": "eclipseBootRunner.switchProfile",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.activeIsSpring",
+          "group": "3_config@2"
+        },
+        {
+          "command": "eclipseBootRunner.addSpringConfig",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu",
+          "group": "4_create@1"
+        },
+        {
+          "command": "eclipseBootRunner.addCommand",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu",
+          "group": "4_create@2"
+        },
+        {
+          "command": "eclipseBootRunner.stopAll",
+          "when": "eclipseBootRunner.showEditorTitleRunMenu && eclipseBootRunner.anyRunning",
+          "group": "5_process@1"
+        }
+      ],
       "editor/title": [
         {
           "command": "eclipseBootRunner.runActive",
@@ -313,14 +449,9 @@
           "group": "navigation@104"
         },
         {
-          "command": "eclipseBootRunner.selectActive",
-          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.hasRunnable",
+          "submenu": "eclipseBootRunner.moreActions",
+          "when": "eclipseBootRunner.showEditorTitleActions",
           "group": "navigation@105"
-        },
-        {
-          "command": "eclipseBootRunner.editActive",
-          "when": "eclipseBootRunner.showEditorTitleActions && eclipseBootRunner.activeIsEditable",
-          "group": "navigation@106"
         }
       ]
     },
@@ -350,12 +481,17 @@
         "eclipseBootRunner.showEditorTitleActions": {
           "type": "boolean",
           "default": true,
-          "description": "Show docked Run / Debug / Stop / Restart buttons in the editor file tab bar."
+          "description": "Show direct Run / Debug / Stop / Restart controls and the Boot Runner dropdown menu in the editor tab bar."
+        },
+        "eclipseBootRunner.showEditorTitleRunMenu": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also add Boot Runner actions inside VS Code's built-in Run dropdown (editor/title/run). Off by default to avoid duplicating the tab bar controls."
         },
         "eclipseBootRunner.showStatusBar": {
           "type": "boolean",
           "default": true,
-          "description": "Show the IntelliJ-style Run/Debug/Profile toolbar in the bottom status bar."
+          "description": "Show the Run / Debug / Profile / Actions dropdown toolbar in the bottom status bar (can be toggled independently of the tab bar)."
         },
         "eclipseBootRunner.showCodeLens": {
           "type": "boolean",

@@ -1,21 +1,28 @@
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { SpringCodeLensProvider } from './codeLensProvider';
-import { ConfigEditorPanel, EditableConfig } from './configEditorPanel';
+import { ConfigEditorPanel, EditableConfig, PanelConfig } from './configEditorPanel';
 import {
   loadWorkspaceConfigFile,
   mergeDiscoveredAndSavedSpringApps,
   saveWorkspaceConfigFile,
   syncSpringConfigToLaunchJson,
+  updateLaunchConfigInLaunchJson,
 } from './configStore';
 import { discoverWorkspace } from './discovery';
+import {
+  applyPropertyFileUpdate,
+  discoverModulePropertyFiles,
+} from './propertiesStore';
 import { ProcessManager } from './processManager';
 import { StatusBarRunToolbar } from './statusBarToolbar';
 import { BootRunnerTreeProvider, RunnerTreeItem } from './treeProvider';
 import {
   AnyRunnerConfig,
   CommandRunnerConfig,
+  ConfigPropertyFile,
   LaunchRunnerConfig,
   SpringRunnerConfig,
 } from './types';
@@ -116,6 +123,10 @@ export function activate(context: vscode.ExtensionContext): void {
       'showEditorTitleActions',
       true
     );
+    const showEditorRunMenu = settings.get<boolean>(
+      'showEditorTitleRunMenu',
+      false
+    );
     const showStatusBar = settings.get<boolean>('showStatusBar', true);
 
     const active = getActiveConfig();
@@ -132,14 +143,18 @@ export function activate(context: vscode.ExtensionContext): void {
     const activeSupportsDebug = Boolean(
       active && (active.kind === 'spring' || active.kind === 'launch')
     );
-    const activeIsEditable = Boolean(
-      active && (active.kind === 'spring' || active.kind === 'command')
-    );
+    const activeIsEditable = Boolean(active);
+    const activeIsSpring = Boolean(active && active.kind === 'spring');
 
     void vscode.commands.executeCommand(
       'setContext',
       'eclipseBootRunner.showEditorTitleActions',
       showEditorActions
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      'eclipseBootRunner.showEditorTitleRunMenu',
+      showEditorRunMenu
     );
     void vscode.commands.executeCommand(
       'setContext',
@@ -155,6 +170,11 @@ export function activate(context: vscode.ExtensionContext): void {
       'setContext',
       'eclipseBootRunner.activeIsEditable',
       activeIsEditable
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      'eclipseBootRunner.activeIsSpring',
+      activeIsSpring
     );
     void vscode.commands.executeCommand(
       'setContext',
@@ -317,9 +337,91 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   }
 
-  function openEditorFor(config: EditableConfig): void {
+  function collectAllPropertyFiles(): ConfigPropertyFile[] {
+    const byPath = new Map<string, ConfigPropertyFile>();
+    for (const s of snapshots) {
+      const moduleDirs = new Set<string>([
+        ...s.springApps.map((a) => a.moduleDir),
+        s.root,
+      ]);
+      for (const modDir of moduleDirs) {
+        const found = discoverModulePropertyFiles(modDir, s.root);
+        for (const f of found) {
+          const key =
+            process.platform === 'win32'
+              ? path.resolve(f.filePath).toLowerCase()
+              : path.resolve(f.filePath);
+          if (!byPath.has(key)) {
+            byPath.set(key, f);
+          }
+        }
+      }
+    }
+    return Array.from(byPath.values());
+  }
+
+  function openEditorFor(config: PanelConfig): void {
     ConfigEditorPanel.open(config, {
       onSave: saveEditableConfig,
+      onSaveLaunch: async (cfg) => {
+        const root = cfg.workspaceFolderPath || findWorkspaceRootForConfig(cfg);
+        updateLaunchConfigInLaunchJson(root, cfg);
+        reloadAll();
+        const nextId = `launch:${root}:${cfg.name}`;
+        if (activeId === cfg.id) {
+          setActiveConfigId(nextId);
+        }
+      },
+      onSavePropertyFiles: async (updates) => {
+        for (const update of updates) {
+          try {
+            applyPropertyFileUpdate(update);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            void vscode.window.showErrorMessage(
+              `Failed to save ${path.basename(update.filePath)}: ${msg}`
+            );
+          }
+        }
+        reloadAll();
+      },
+      onOpenFile: async (filePath) => {
+        try {
+          const uri = vscode.Uri.file(filePath);
+          await vscode.window.showTextDocument(uri);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          void vscode.window.showErrorMessage(`Could not open ${filePath}: ${msg}`);
+        }
+      },
+      onCreatePropertiesFile: async (moduleDir) => {
+        try {
+          const resDir = path.join(moduleDir, 'src', 'main', 'resources');
+          const targetPath = path.join(resDir, 'application.properties');
+          if (!fs.existsSync(targetPath)) {
+            fs.mkdirSync(resDir, { recursive: true });
+            fs.writeFileSync(
+              targetPath,
+              '# Spring Boot application configuration\nserver.port=8080\n',
+              'utf8'
+            );
+          }
+          reloadAll();
+          return path.resolve(targetPath);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          void vscode.window.showErrorMessage(
+            `Failed to create application.properties: ${msg}`
+          );
+          return undefined;
+        }
+      },
+      onOpenExtensionSettings: async () => {
+        await vscode.commands.executeCommand(
+          'workbench.action.openSettings',
+          'eclipseBootRunner'
+        );
+      },
       onRun: async (cfg) => {
         setActiveConfigId(cfg.id);
         await processManager.run(cfg);
@@ -340,12 +442,14 @@ export function activate(context: vscode.ExtensionContext): void {
       getConfigsSnapshot: () => ({
         configs: snapshots.flatMap((s) => [
           ...s.springApps,
-          ...s.commands.filter((c) => c.kind === 'command'),
+          ...s.launchConfigs,
+          ...s.commands,
         ]),
         availableProfiles: getAllAvailableProfiles(),
         activeId,
         defaultRoot:
           vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd(),
+        propertyFiles: collectAllPropertyFiles(),
       }),
     });
   }
@@ -530,6 +634,222 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
 
     vscode.commands.registerCommand(
+      'eclipseBootRunner.runTaskPicker',
+      async () => {
+        const all = getAllConfigs();
+        if (all.length === 0) {
+          const action = await vscode.window.showInformationMessage(
+            'No runner configurations yet.',
+            'New Spring Boot Config',
+            'New Custom Command'
+          );
+          if (action === 'New Spring Boot Config') {
+            await vscode.commands.executeCommand(
+              'eclipseBootRunner.addSpringConfig'
+            );
+          } else if (action === 'New Custom Command') {
+            await vscode.commands.executeCommand(
+              'eclipseBootRunner.addCommand'
+            );
+          }
+          return;
+        }
+
+        const picked = await vscode.window.showQuickPick(
+          all.map((cfg) => {
+            const rt = processManager.getState(cfg.id);
+            const stateLabel =
+              rt.status !== 'stopped' ? ` [${rt.status.toUpperCase()}]` : '';
+            const detail =
+              cfg.kind === 'spring'
+                ? `${cfg.mainClass}${cfg.profiles.length ? ` • profiles: ${cfg.profiles.join(',')}` : ''}`
+                : cfg.kind === 'launch'
+                  ? `launch.json (${cfg.launchType})`
+                  : cfg.command;
+            return {
+              label: `$(play) ${cfg.name}${cfg.id === activeId ? ' (active)' : ''}${stateLabel}`,
+              description: cfg.kind.toUpperCase(),
+              detail,
+              cfg,
+            };
+          }),
+          {
+            placeHolder: 'Select a Spring Boot app, launch config, or task to RUN',
+          }
+        );
+
+        if (picked) {
+          setActiveConfigId(picked.cfg.id);
+          await processManager.run(picked.cfg);
+        }
+      }
+    ),
+
+    vscode.commands.registerCommand(
+      'eclipseBootRunner.debugTaskPicker',
+      async () => {
+        const debuggable = getAllConfigs().filter(
+          (c) => c.kind === 'spring' || c.kind === 'launch'
+        );
+        if (debuggable.length === 0) {
+          vscode.window.showInformationMessage(
+            'No debuggable Spring Boot or launch.json configurations found.'
+          );
+          return;
+        }
+
+        const picked = await vscode.window.showQuickPick(
+          debuggable.map((cfg) => {
+            const rt = processManager.getState(cfg.id);
+            const stateLabel =
+              rt.status !== 'stopped' ? ` [${rt.status.toUpperCase()}]` : '';
+            const detail =
+              cfg.kind === 'spring'
+                ? `${cfg.mainClass}${cfg.profiles.length ? ` • profiles: ${cfg.profiles.join(',')}` : ''}`
+                : `launch.json (${cfg.launchType})`;
+            return {
+              label: `$(debug-alt) ${cfg.name}${cfg.id === activeId ? ' (active)' : ''}${stateLabel}`,
+              description: cfg.kind.toUpperCase(),
+              detail,
+              cfg,
+            };
+          }),
+          {
+            placeHolder: 'Select a Spring Boot app or launch config to DEBUG',
+          }
+        );
+
+        if (picked) {
+          setActiveConfigId(picked.cfg.id);
+          await processManager.debug(picked.cfg);
+        }
+      }
+    ),
+
+    vscode.commands.registerCommand(
+      'eclipseBootRunner.openActionsMenu',
+      async () => {
+        const active = getActiveConfig();
+        const activeRt = active ? processManager.getState(active.id) : undefined;
+        const activeRunning = activeRt ? activeRt.status !== 'stopped' : false;
+        const activeSupportsDebug = Boolean(
+          active && (active.kind === 'spring' || active.kind === 'launch')
+        );
+        const anyRunning = processManager.anyRunning();
+
+        interface MenuAction extends vscode.QuickPickItem {
+          run?: () => Thenable<unknown> | Promise<void> | void;
+        }
+
+        const items: MenuAction[] = [];
+
+        if (active) {
+          items.push({
+            label: active.name,
+            kind: vscode.QuickPickItemKind.Separator,
+          });
+          if (!activeRunning) {
+            items.push({
+              label: `$(play) Run "${active.name}"`,
+              description: 'Ctrl+Alt+R',
+              run: () => vscode.commands.executeCommand('eclipseBootRunner.runActive'),
+            });
+            if (activeSupportsDebug) {
+              items.push({
+                label: `$(debug-alt) Debug "${active.name}"`,
+                description: 'Ctrl+Alt+D',
+                run: () =>
+                  vscode.commands.executeCommand('eclipseBootRunner.debugActive'),
+              });
+            }
+          } else {
+            items.push({
+              label: `$(debug-restart) Restart "${active.name}"`,
+              run: () =>
+                vscode.commands.executeCommand('eclipseBootRunner.restartActive'),
+            });
+            items.push({
+              label: `$(debug-stop) Stop "${active.name}"`,
+              description: 'Ctrl+Alt+S',
+              run: () =>
+                vscode.commands.executeCommand('eclipseBootRunner.stopActive'),
+            });
+          }
+          items.push({
+            label: `$(edit) Edit Configuration "${active.name}"`,
+            run: () => vscode.commands.executeCommand('eclipseBootRunner.editActive'),
+          });
+          if (active.kind === 'spring') {
+            items.push({
+              label: '$(layers) Switch Spring Profile...',
+              description:
+                active.profiles.length > 0
+                  ? active.profiles.join(', ')
+                  : 'default',
+              run: () =>
+                vscode.commands.executeCommand('eclipseBootRunner.switchProfile'),
+            });
+          }
+        }
+
+        items.push({
+          label: 'Tasks & Configurations',
+          kind: vscode.QuickPickItemKind.Separator,
+        });
+        items.push({
+          label: '$(play) Run Different Task / Configuration...',
+          run: () =>
+            vscode.commands.executeCommand('eclipseBootRunner.runTaskPicker'),
+        });
+        items.push({
+          label: '$(debug-alt) Debug Different Task / Configuration...',
+          run: () =>
+            vscode.commands.executeCommand('eclipseBootRunner.debugTaskPicker'),
+        });
+        items.push({
+          label: '$(list-selection) Switch Active Configuration...',
+          run: () =>
+            vscode.commands.executeCommand('eclipseBootRunner.selectActive'),
+        });
+
+        items.push({
+          label: 'Create New',
+          kind: vscode.QuickPickItemKind.Separator,
+        });
+        items.push({
+          label: '$(add) New Spring Boot Configuration...',
+          run: () =>
+            vscode.commands.executeCommand('eclipseBootRunner.addSpringConfig'),
+        });
+        items.push({
+          label: '$(terminal-bash) New Custom Command / Task...',
+          run: () => vscode.commands.executeCommand('eclipseBootRunner.addCommand'),
+        });
+
+        if (anyRunning) {
+          items.push({
+            label: 'Processes',
+            kind: vscode.QuickPickItemKind.Separator,
+          });
+          items.push({
+            label: '$(stop-circle) Stop All Running Processes',
+            run: () => vscode.commands.executeCommand('eclipseBootRunner.stopAll'),
+          });
+        }
+
+        const picked = await vscode.window.showQuickPick(items, {
+          placeHolder: active
+            ? `Boot Runner — Active: ${active.name}`
+            : 'Boot Runner Actions',
+        });
+
+        if (picked?.run) {
+          await picked.run();
+        }
+      }
+    ),
+
+    vscode.commands.registerCommand(
       'eclipseBootRunner.switchProfile',
       async (arg) => {
         const target = resolveTargetConfig(arg);
@@ -637,15 +957,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand('eclipseBootRunner.editItem', (arg) => {
       const target = resolveTargetConfig(arg);
-      if (!target || target.kind === 'launch') {
-        if (target?.kind === 'launch') {
-          const launchUri = vscode.Uri.file(
-            path.join(target.workspaceFolderPath, '.vscode', 'launch.json')
-          );
-          void vscode.window.showTextDocument(launchUri);
-        }
-        return;
-      }
+      if (!target) return;
       openEditorFor(target);
     }),
 
@@ -710,19 +1022,6 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('eclipseBootRunner.editActive', () => {
       const target = getActiveConfig();
       if (!target) return;
-      if (target.kind === 'launch') {
-        const launchUri = vscode.Uri.file(
-          path.join(target.workspaceFolderPath, '.vscode', 'launch.json')
-        );
-        void vscode.window.showTextDocument(launchUri);
-        return;
-      }
-      if (target.kind === 'task') {
-        vscode.window.showInformationMessage(
-          'Auto-discovered tasks are read-only; duplicate or create a Custom Command to customize.'
-        );
-        return;
-      }
       openEditorFor(target);
     }),
 
@@ -800,6 +1099,9 @@ export function activate(context: vscode.ExtensionContext): void {
     '**/application*.properties',
     '**/application*.yml',
     '**/application*.yaml',
+    '**/bootstrap*.properties',
+    '**/bootstrap*.yml',
+    '**/bootstrap*.yaml',
     '**/.vscode/launch.json',
     '**/.vscode/eclipse-runner.json',
     '**/package.json',

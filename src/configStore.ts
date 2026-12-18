@@ -7,9 +7,15 @@ import { stripJsonComments } from './discovery';
 import {
   CommandRunnerConfig,
   DiscoveredSpringApp,
+  LaunchRunnerConfig,
   SpringRunnerConfig,
   WorkspaceConfigFile,
 } from './types';
+
+function normalizePathForCompare(p: string): string {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
 
 export const RUNNER_CONFIG_REL_PATH = path.join('.vscode', 'eclipse-runner.json');
 
@@ -50,6 +56,7 @@ export function loadWorkspaceConfigFile(workspaceRoot: string): WorkspaceConfigF
     ).map((app) => ({
       ...app,
       kind: 'spring',
+      buildTool: app.buildTool ?? 'auto',
       moduleDir: fromPortablePath(app.moduleDir, workspaceRoot),
       ...(app.filePath
         ? { filePath: fromPortablePath(app.filePath, workspaceRoot) }
@@ -133,8 +140,9 @@ export function mergeDiscoveredAndSavedSpringApps(
     const existing = saved.find(
       (s) =>
         s.id === defaultId ||
+        (process.platform === 'win32' && s.id.toLowerCase() === defaultId.toLowerCase()) ||
         (s.mainClass === d.mainClass &&
-          path.resolve(s.moduleDir) === path.resolve(d.moduleDir) &&
+          normalizePathForCompare(s.moduleDir) === normalizePathForCompare(d.moduleDir) &&
           !usedSavedIds.has(s.id))
     );
 
@@ -226,6 +234,79 @@ export function syncSpringConfigToLaunchJson(
     launchDoc.configurations[existingIdx] = entry;
   } else {
     launchDoc.configurations.push(entry);
+  }
+
+  fs.writeFileSync(launchPath, JSON.stringify(launchDoc, null, 2) + '\n', 'utf8');
+  return launchPath;
+}
+
+export function updateLaunchConfigInLaunchJson(
+  workspaceRoot: string,
+  config: LaunchRunnerConfig
+): string {
+  const launchPath = path.join(workspaceRoot, '.vscode', 'launch.json');
+  fs.mkdirSync(path.dirname(launchPath), { recursive: true });
+
+  let launchDoc: {
+    version: string;
+    configurations: Array<Record<string, unknown>>;
+  } = {
+    version: '0.2.0',
+    configurations: [],
+  };
+
+  if (fs.existsSync(launchPath)) {
+    try {
+      const raw = fs.readFileSync(launchPath, 'utf8');
+      const parsed = JSON.parse(stripJsonComments(raw)) as {
+        version?: string;
+        configurations?: Array<Record<string, unknown>>;
+      };
+      launchDoc = {
+        version: parsed.version ?? '0.2.0',
+        configurations: Array.isArray(parsed.configurations)
+          ? parsed.configurations
+          : [],
+      };
+    } catch {
+      const backupPath = `${launchPath}.bak`;
+      fs.copyFileSync(launchPath, backupPath);
+    }
+  }
+
+  const lookupName = config.originalName ?? config.launchName;
+  const idx = launchDoc.configurations.findIndex((c) => c.name === lookupName);
+  const existing = idx >= 0 ? { ...launchDoc.configurations[idx] } : {};
+
+  existing.name = config.name;
+  existing.type = config.launchType || existing.type || 'java';
+  existing.request = config.request || existing.request || 'launch';
+
+  const setOrDelete = (key: string, val: unknown) => {
+    if (
+      val === undefined ||
+      val === '' ||
+      (typeof val === 'object' && val !== null && Object.keys(val).length === 0)
+    ) {
+      delete existing[key];
+    } else {
+      existing[key] = val;
+    }
+  };
+
+  setOrDelete('mainClass', config.mainClass);
+  setOrDelete('projectName', config.projectName);
+  setOrDelete('vmArgs', config.vmArgs);
+  setOrDelete('args', config.args);
+  setOrDelete('cwd', config.cwd);
+  setOrDelete('hostName', config.hostName);
+  setOrDelete('port', config.port);
+  setOrDelete('env', config.env);
+
+  if (idx >= 0) {
+    launchDoc.configurations[idx] = existing;
+  } else {
+    launchDoc.configurations.push(existing);
   }
 
   fs.writeFileSync(launchPath, JSON.stringify(launchDoc, null, 2) + '\n', 'utf8');

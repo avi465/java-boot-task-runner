@@ -17,7 +17,7 @@ export class StatusBarRunToolbar implements vscode.Disposable {
       100
     );
     this.selectorItem.name = 'Boot Runner: Active Configuration';
-    this.selectorItem.command = 'eclipseBootRunner.selectActive';
+    this.selectorItem.command = 'eclipseBootRunner.openActionsMenu';
 
     this.profileItem = vscode.window.createStatusBarItem(
       'eclipseBootRunner.profile',
@@ -90,8 +90,8 @@ export class StatusBarRunToolbar implements vscode.Disposable {
 
     const { active, activeRuntime, anyRunning } = params;
     if (!active) {
-      this.selectorItem.text = '$(rocket) Add Run Config $(chevron-down)';
-      this.selectorItem.tooltip = 'Create or select a Boot / Command Runner configuration';
+      this.selectorItem.text = '$(rocket) Run / Add Task $(chevron-down)';
+      this.selectorItem.tooltip = 'Open Boot Runner menu (Create, Run, Debug, or Configure)';
       this.selectorItem.show();
       this.profileItem.hide();
       this.runItem.hide();
@@ -122,7 +122,7 @@ export class StatusBarRunToolbar implements vscode.Disposable {
     const portSuffix = port ? ` :${port}` : '';
 
     this.selectorItem.text = `${statusIcon} ${active.name}${portSuffix} $(chevron-down)`;
-    this.selectorItem.tooltip = `Active Configuration: ${active.name} (Click to switch)`;
+    this.selectorItem.tooltip = `Active: ${active.name} — Click for dropdown (Run/Debug other task, Edit, New Task)`;
     this.selectorItem.show();
 
     if (active.kind === 'spring') {
@@ -159,8 +159,8 @@ export class StatusBarRunToolbar implements vscode.Disposable {
       this.stopItem.hide();
     }
 
-    if (active.kind === 'spring' || active.kind === 'command') {
-      this.editItem.tooltip = `Configure ${active.name}`;
+    if (active) {
+      this.editItem.tooltip = `Edit Configuration: ${active.name}`;
       this.editItem.show();
     } else {
       this.editItem.hide();

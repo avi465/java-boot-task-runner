@@ -1,6 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  parsePropertiesEntries,
+  parseYamlEntries,
+} from './propertiesStore';
+import {
   BuildTool,
   CommandRunnerConfig,
   DiscoveredSpringApp,
@@ -135,23 +139,14 @@ export function parsePropertiesConfig(content: string): {
   let port: number | undefined;
   const activeProfiles: string[] = [];
 
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith('!')) {
-      continue;
-    }
-    const eqIdx = line.search(/[=:]/);
-    if (eqIdx === -1) continue;
-    const key = line.slice(0, eqIdx).trim();
-    const value = line.slice(eqIdx + 1).trim();
-
-    if (key === 'server.port') {
-      const parsed = Number.parseInt(value, 10);
+  for (const entry of parsePropertiesEntries(content)) {
+    if (entry.key === 'server.port') {
+      const parsed = Number.parseInt(entry.value, 10);
       if (Number.isFinite(parsed) && parsed > 0) {
         port = parsed;
       }
-    } else if (key === 'spring.profiles.active') {
-      for (const p of value.split(',')) {
+    } else if (entry.key === 'spring.profiles.active') {
+      for (const p of entry.value.split(',')) {
         const clean = p.trim();
         if (clean && !clean.startsWith('${')) {
           activeProfiles.push(clean);
@@ -170,42 +165,20 @@ export function parseYamlConfig(content: string): {
   let port: number | undefined;
   const activeProfiles: string[] = [];
 
-  const lines = content.split(/\r?\n/);
-  const stack: Array<{ indent: number; key: string }> = [];
-
-  for (const rawLine of lines) {
-    if (!rawLine.trim() || rawLine.trim().startsWith('#')) {
-      continue;
-    }
-    if (rawLine.trim() === '---') {
-      stack.length = 0;
-      continue;
-    }
-
-    const match = rawLine.match(/^(\s*)([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
-    if (!match) continue;
-
-    const indent = match[1].length;
-    const key = match[2];
-    const rawVal = match[3].replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '');
-
-    while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
-      stack.pop();
-    }
-    stack.push({ indent, key });
-
-    const fullKey = stack.map((s) => s.key).join('.');
-    if (fullKey === 'server.port' && rawVal) {
-      const parsed = Number.parseInt(rawVal, 10);
+  for (const entry of parseYamlEntries(content)) {
+    if (entry.key === 'server.port' && entry.value) {
+      const parsed = Number.parseInt(entry.value, 10);
       if (Number.isFinite(parsed) && parsed > 0) {
         port = parsed;
       }
     } else if (
-      (fullKey === 'spring.profiles.active' || fullKey === 'spring.config.activate.on-profile') &&
-      rawVal
+      (entry.key === 'spring.profiles.active' ||
+        entry.key === 'spring.config.activate.on-profile') &&
+      entry.value
     ) {
-      for (const p of rawVal.split(',')) {
-        const clean = p.trim();
+      const cleaned = entry.value.replace(/^\[|\]$/g, '');
+      for (const p of cleaned.split(',')) {
+        const clean = p.trim().replace(/^['"]|['"]$/g, '');
         if (clean && !clean.startsWith('${')) {
           activeProfiles.push(clean);
         }
@@ -304,50 +277,61 @@ function extractGradleProjectName(moduleDir: string): string | undefined {
   return path.basename(moduleDir);
 }
 
-function scanResourceDirectory(resourceDir: string): {
+function scanModuleResources(moduleDir: string): {
   profiles: Set<string>;
   port?: number;
 } {
   const profiles = new Set<string>();
   let port: number | undefined;
 
-  if (!fs.existsSync(resourceDir)) {
-    return { profiles, port };
-  }
+  const candidateDirs = [
+    path.join(moduleDir, 'src', 'main', 'resources'),
+    path.join(moduleDir, 'src', 'main', 'resources', 'config'),
+    path.join(moduleDir, 'config'),
+    moduleDir,
+  ];
 
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(resourceDir, { withFileTypes: true });
-  } catch {
-    return { profiles, port };
-  }
+  for (const resourceDir of candidateDirs) {
+    if (!fs.existsSync(resourceDir)) continue;
 
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const name = entry.name;
-    const fullPath = path.join(resourceDir, name);
-
-    const propProfileMatch = name.match(/^application-([A-Za-z0-9_.-]+)\.properties$/);
-    if (propProfileMatch) {
-      profiles.add(propProfileMatch[1]);
-    }
-    const ymlProfileMatch = name.match(/^application-([A-Za-z0-9_.-]+)\.ya?ml$/);
-    if (ymlProfileMatch) {
-      profiles.add(ymlProfileMatch[1]);
-    }
-
+    let entries: fs.Dirent[];
     try {
-      if (name === 'application.properties') {
-        const parsed = parsePropertiesConfig(fs.readFileSync(fullPath, 'utf8'));
-        if (parsed.port !== undefined) port = parsed.port;
-        for (const p of parsed.activeProfiles) profiles.add(p);
-      } else if (name === 'application.yml' || name === 'application.yaml') {
-        const parsed = parseYamlConfig(fs.readFileSync(fullPath, 'utf8'));
-        if (parsed.port !== undefined) port = parsed.port;
-        for (const p of parsed.activeProfiles) profiles.add(p);
-      }
+      entries = fs.readdirSync(resourceDir, { withFileTypes: true });
     } catch {
-      // ignore unreadable config files
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const name = entry.name;
+      const fullPath = path.join(resourceDir, name);
+
+      const propProfileMatch = name.match(/^(?:application|bootstrap)-([A-Za-z0-9_.-]+)\.properties$/i);
+      if (propProfileMatch) {
+        profiles.add(propProfileMatch[1]);
+      }
+      const ymlProfileMatch = name.match(/^(?:application|bootstrap)-([A-Za-z0-9_.-]+)\.ya?ml$/i);
+      if (ymlProfileMatch) {
+        profiles.add(ymlProfileMatch[1]);
+      }
+
+      try {
+        if (/^(?:application|bootstrap)(?:-[A-Za-z0-9_.-]+)?\.properties$/i.test(name)) {
+          const parsed = parsePropertiesConfig(fs.readFileSync(fullPath, 'utf8'));
+          if (port === undefined || name.toLowerCase() === 'application.properties') {
+            if (parsed.port !== undefined) port = parsed.port;
+          }
+          for (const p of parsed.activeProfiles) profiles.add(p);
+        } else if (/^(?:application|bootstrap)(?:-[A-Za-z0-9_.-]+)?\.ya?ml$/i.test(name)) {
+          const parsed = parseYamlConfig(fs.readFileSync(fullPath, 'utf8'));
+          if (port === undefined || /^application\.ya?ml$/i.test(name)) {
+            if (parsed.port !== undefined) port = parsed.port;
+          }
+          for (const p of parsed.activeProfiles) profiles.add(p);
+        }
+      } catch {
+        // ignore unreadable config files
+      }
     }
   }
 
@@ -383,7 +367,19 @@ export function discoverLaunchConfigs(workspaceRoot: string): LaunchRunnerConfig
   try {
     const raw = fs.readFileSync(launchPath, 'utf8');
     const parsed = JSON.parse(stripJsonComments(raw)) as {
-      configurations?: Array<{ name?: string; type?: string; request?: string }>;
+      configurations?: Array<{
+        name?: string;
+        type?: string;
+        request?: string;
+        mainClass?: string;
+        projectName?: string;
+        vmArgs?: string | string[];
+        args?: string | string[];
+        cwd?: string;
+        hostName?: string;
+        port?: number | string;
+        env?: Record<string, string>;
+      }>;
     };
 
     const configs = Array.isArray(parsed.configurations) ? parsed.configurations : [];
@@ -391,16 +387,48 @@ export function discoverLaunchConfigs(workspaceRoot: string): LaunchRunnerConfig
 
     for (const cfg of configs) {
       if (!cfg?.name || !cfg?.type) continue;
+      const vmArgsStr = Array.isArray(cfg.vmArgs)
+        ? cfg.vmArgs.join(' ')
+        : typeof cfg.vmArgs === 'string'
+          ? cfg.vmArgs
+          : undefined;
+      const argsStr = Array.isArray(cfg.args)
+        ? cfg.args.join(' ')
+        : typeof cfg.args === 'string'
+          ? cfg.args
+          : undefined;
+      const parsedPort =
+        typeof cfg.port === 'number'
+          ? cfg.port
+          : typeof cfg.port === 'string'
+            ? Number.parseInt(cfg.port, 10)
+            : undefined;
+      const envObj: Record<string, string> = {};
+      if (cfg.env && typeof cfg.env === 'object') {
+        for (const [k, v] of Object.entries(cfg.env)) {
+          envObj[k] = String(v ?? '');
+        }
+      }
+
       results.push({
         id: `launch:${workspaceRoot}:${cfg.name}`,
         kind: 'launch',
         name: cfg.name,
         launchName: cfg.name,
+        originalName: cfg.name,
         launchType: cfg.type,
         request: cfg.request ?? 'launch',
         workspaceFolderPath: workspaceRoot,
         supportsDebug: true,
         source: 'launch.json',
+        ...(cfg.mainClass ? { mainClass: cfg.mainClass } : {}),
+        ...(cfg.projectName ? { projectName: cfg.projectName } : {}),
+        ...(vmArgsStr ? { vmArgs: vmArgsStr } : {}),
+        ...(argsStr ? { args: argsStr } : {}),
+        ...(cfg.cwd ? { cwd: cfg.cwd } : {}),
+        ...(cfg.hostName ? { hostName: cfg.hostName } : {}),
+        ...(parsedPort && Number.isFinite(parsedPort) ? { port: parsedPort } : {}),
+        ...(Object.keys(envObj).length > 0 ? { env: envObj } : {}),
       });
     }
     return results;
@@ -544,9 +572,7 @@ export function discoverWorkspace(
     if (!parsed) continue;
 
     const moduleInfo = findNearestModuleDir(filePath, workspaceRoot);
-    const resourceScan = scanResourceDirectory(
-      path.join(moduleInfo.moduleDir, 'src', 'main', 'resources')
-    );
+    const resourceScan = scanModuleResources(moduleInfo.moduleDir);
     for (const p of resourceScan.profiles) {
       profileSet.add(p);
     }

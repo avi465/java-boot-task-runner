@@ -15,14 +15,24 @@ import {
   mergeDiscoveredAndSavedSpringApps,
   saveWorkspaceConfigFile,
   syncSpringConfigToLaunchJson,
+  updateLaunchConfigInLaunchJson,
 } from '../configStore';
 import {
+  discoverLaunchConfigs,
   discoverWorkspace,
   parsePropertiesConfig,
   parseSpringMainClass,
   parseYamlConfig,
   stripJsonComments,
 } from '../discovery';
+import {
+  applyPropertyFileUpdate,
+  discoverModulePropertyFiles,
+  parsePropertiesEntries,
+  parseYamlEntries,
+  updatePropertiesContent,
+  updateYamlContent,
+} from '../propertiesStore';
 import { SpringRunnerConfig } from '../types';
 
 test('parseSpringMainClass detects Java and Kotlin Spring Boot entrypoints', () => {
@@ -303,6 +313,175 @@ test('configStore persists portable paths, respects hiddenIds, and syncs launch.
     assert.equal(launchParsed.configurations.length, 1);
     assert.equal(launchParsed.configurations[0].name, 'API Service');
     assert.equal(launchParsed.configurations[0].mainClass, 'com.api.App');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('propertiesStore parses and updates .properties preserving comments and separators', () => {
+  const original = [
+    '# Server settings',
+    'server.port=8080',
+    'spring.application.name: orders-api',
+    'logging.level.root=INFO',
+    '',
+  ].join('\r\n');
+
+  const entries = parsePropertiesEntries(original);
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].key, 'server.port');
+  assert.equal(entries[0].value, '8080');
+  assert.equal(entries[0].comment, 'Server settings');
+  assert.equal(entries[1].key, 'spring.application.name');
+  assert.equal(entries[1].value, 'orders-api');
+
+  const updated = updatePropertiesContent(original, [
+    { key: 'server.port', value: '9090' },
+    { key: 'spring.application.name', value: 'orders-v2' },
+    { key: 'management.endpoints.web.exposure.include', value: 'health,info' },
+  ]);
+
+  assert.ok(updated.includes('# Server settings\r\n'));
+  assert.ok(updated.includes('server.port=9090\r\n'));
+  assert.ok(updated.includes('spring.application.name: orders-v2\r\n'));
+  assert.ok(!updated.includes('logging.level.root'));
+  assert.ok(updated.includes('management.endpoints.web.exposure.include=health,info'));
+});
+
+test('propertiesStore parses and updates YAML preserving comments, nesting, and lists', () => {
+  const original = [
+    'server:',
+    '  port: 8080 # HTTP port',
+    'spring:',
+    '  application:',
+    '    name: "billing-service"',
+    '  profiles:',
+    '    active:',
+    '      - dev',
+    '      - local',
+    'logging:',
+    '  level:',
+    '    root: INFO',
+    '',
+  ].join('\n');
+
+  const entries = parseYamlEntries(original);
+  assert.equal(entries.find((e) => e.key === 'server.port')?.value, '8080');
+  assert.equal(entries.find((e) => e.key === 'server.port')?.comment, 'HTTP port');
+  assert.equal(entries.find((e) => e.key === 'spring.application.name')?.value, 'billing-service');
+  assert.equal(entries.find((e) => e.key === 'spring.profiles.active')?.value, 'dev, local');
+  assert.equal(entries.find((e) => e.key === 'logging.level.root')?.value, 'INFO');
+
+  const yCfg = parseYamlConfig(original);
+  assert.equal(yCfg.port, 8080);
+  assert.deepEqual(yCfg.activeProfiles, ['dev', 'local']);
+
+  const updated = updateYamlContent(original, [
+    { key: 'server.port', value: '9191', docIndex: 0 },
+    { key: 'spring.application.name', value: 'billing-v2', docIndex: 0 },
+    { key: 'spring.profiles.active', value: 'prod', docIndex: 0 },
+    { key: 'server.servlet.context-path', value: '/api', docIndex: 0 },
+  ]);
+
+  assert.ok(updated.includes('  port: 9191 # HTTP port'));
+  assert.ok(updated.includes('    name: "billing-v2"'));
+  assert.ok(updated.includes('      - prod'));
+  assert.ok(!updated.includes('      - local'));
+  assert.ok(!updated.includes('root: INFO'));
+  assert.ok(updated.includes('    context-path: /api'));
+});
+
+test('discoverModulePropertyFiles and applyPropertyFileUpdate work end-to-end', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-boot-props-'));
+  try {
+    const resDir = path.join(tmp, 'src', 'main', 'resources');
+    const cfgDir = path.join(resDir, 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+
+    const baseProps = path.join(resDir, 'application.properties');
+    const devYml = path.join(resDir, 'application-dev.yml');
+    const bootYml = path.join(cfgDir, 'bootstrap.yml');
+    fs.writeFileSync(baseProps, 'server.port=8080\nspring.profiles.active=dev\n', 'utf8');
+    fs.writeFileSync(devYml, 'server:\n  port: 8082\n', 'utf8');
+    fs.writeFileSync(bootYml, 'spring:\n  cloud:\n    config:\n      enabled: true\n', 'utf8');
+
+    const files = discoverModulePropertyFiles(tmp, tmp);
+    assert.equal(files.length, 3);
+    assert.equal(files[0].fileName, 'application.properties');
+    assert.equal(files[1].fileName, 'application-dev.yml');
+    assert.equal(files[1].profile, 'dev');
+    assert.equal(files[2].fileName, 'bootstrap.yml');
+
+    applyPropertyFileUpdate({
+      filePath: baseProps,
+      format: 'properties',
+      entries: [
+        { key: 'server.port', value: '8888' },
+        { key: 'spring.profiles.active', value: 'dev,local' },
+      ],
+    });
+    const after = fs.readFileSync(baseProps, 'utf8');
+    assert.ok(after.includes('server.port=8888'));
+    assert.ok(after.includes('spring.profiles.active=dev,local'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('discoverLaunchConfigs loads full properties and updateLaunchConfigInLaunchJson preserves extra keys', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-boot-launch-'));
+  try {
+    const vscodeDir = path.join(tmp, '.vscode');
+    fs.mkdirSync(vscodeDir, { recursive: true });
+    const launchPath = path.join(vscodeDir, 'launch.json');
+    fs.writeFileSync(
+      launchPath,
+      JSON.stringify(
+        {
+          version: '0.2.0',
+          configurations: [
+            {
+              type: 'java',
+              name: 'Orders API',
+              request: 'launch',
+              mainClass: 'com.acme.OrdersApp',
+              projectName: 'orders',
+              vmArgs: '-Xmx512m',
+              args: '--spring.profiles.active=dev',
+              env: { DB_HOST: 'localhost' },
+              console: 'internalConsole',
+            },
+          ],
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+
+    const discovered = discoverLaunchConfigs(tmp);
+    assert.equal(discovered.length, 1);
+    assert.equal(discovered[0].mainClass, 'com.acme.OrdersApp');
+    assert.equal(discovered[0].projectName, 'orders');
+    assert.equal(discovered[0].vmArgs, '-Xmx512m');
+    assert.equal(discovered[0].args, '--spring.profiles.active=dev');
+    assert.deepEqual(discovered[0].env, { DB_HOST: 'localhost' });
+
+    updateLaunchConfigInLaunchJson(tmp, {
+      ...discovered[0],
+      vmArgs: '-Xmx1024m',
+      env: { DB_HOST: '127.0.0.1', DEBUG: 'true' },
+    });
+
+    const parsed = JSON.parse(fs.readFileSync(launchPath, 'utf8')) as {
+      configurations: Array<Record<string, unknown>>;
+    };
+    assert.equal(parsed.configurations[0].vmArgs, '-Xmx1024m');
+    assert.deepEqual(parsed.configurations[0].env, {
+      DB_HOST: '127.0.0.1',
+      DEBUG: 'true',
+    });
+    assert.equal(parsed.configurations[0].console, 'internalConsole');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

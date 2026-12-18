@@ -46,6 +46,43 @@ export interface LaunchRunnerConfig {
   workspaceFolderPath: string;
   supportsDebug: boolean;
   source: 'launch.json';
+  mainClass?: string;
+  projectName?: string;
+  vmArgs?: string;
+  args?: string;
+  cwd?: string;
+  hostName?: string;
+  port?: number;
+  env?: Record<string, string>;
+  originalName?: string;
+}
+
+export interface ConfigPropertyEntry {
+  key: string;
+  value: string;
+  comment?: string;
+  docIndex?: number;
+}
+
+export interface ConfigPropertyFile {
+  id: string;
+  filePath: string;
+  relativePath: string;
+  fileName: string;
+  format: 'properties' | 'yaml';
+  profile?: string;
+  moduleDir: string;
+  entries: ConfigPropertyEntry[];
+}
+
+export interface PropertyFileUpdate {
+  filePath: string;
+  format: 'properties' | 'yaml';
+  entries: Array<{
+    key: string;
+    value: string;
+    docIndex?: number;
+  }>;
 }
 
 export type AnyRunnerConfig =
